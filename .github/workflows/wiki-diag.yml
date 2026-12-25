@@ -16,6 +16,8 @@ name: Wiki diagnostics
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'   # every 30 min - watch bot-farm adaptation
   push:
     branches: [main]
     paths:
@@ -129,6 +131,10 @@ jobs:
             echo -n "plain articles (/index.php/Title): "; grep -cE "GET /index.php/[A-Z]" "$L"
             echo "=== TOP SPECIAL PAGES ==="; grep -oE "Special:[A-Za-z]+" "$L" | sort | uniq -c | sort -rn | head -15
             echo "=== TOP api.php PARAMS ==="; grep "api.php" "$L" | grep -oE "[a-z]+=[a-zA-Z]+" | sort | uniq -c | sort -rn | head -15
+            echo "=== RCL HITS PER 10-MIN (trend) ==="; grep "RecentChangesLinked" "$L" | awk '{print substr($2,1,4)":"substr($2,4,2)}' | sort | uniq -c
+            echo "=== RCL TOP TARGETS ==="; grep -oE "target=[^&| ]+" "$L" | sort | uniq -c | sort -rn | head -15
+            echo "=== WLH TOP TARGETS ==="; grep "WhatLinksHere" "$L" | grep -oE "WhatLinksHere/[^ |?]+" | sort | uniq -c | sort -rn | head -15
+            echo "=== NON-SPECIAL TOP PATHS ==="; grep -v "Special:" "$L" | awk '{print $5}' | sed 's/?.*//' | sort | uniq -c | sort -rn | head -15
           else
             echo "NO LOG FILE"
           fi
