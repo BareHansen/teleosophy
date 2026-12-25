@@ -70,6 +70,25 @@ jobs:
             echo "logger already present"
           fi
 
+          # 2b. install anonymous rate-limit guard for abusive special pages
+          if ! grep -q "TEMP: rate-limit guard" LocalSettings.php; then
+            cat >> LocalSettings.php <<'PHPEOF'
+
+          // TEMP: rate-limit guard - bot farm hammering expensive special pages
+          $me_uri = $_SERVER["REQUEST_URI"] ?? "";
+          $me_anonymous = empty($_COOKIE[$wgCookiePrefix."UserID"]) && empty($_COOKIE[$wgCookiePrefix."UserName"]);
+          if (PHP_SAPI !== "cli" && $me_anonymous && preg_match('#(RecentChangesLinked|WhatLinksHere)#i', $me_uri)) {
+            http_response_code(429);
+            header("Retry-After: 300");
+            header("Content-Type: text/plain; charset=utf-8");
+            exit("Too many requests - please try again later.");
+          }
+          PHPEOF
+            php -l LocalSettings.php
+          else
+            echo "guard already present"
+          fi
+
           # 3. analyze the request log (installed by previous run)
           L=/home/6/i/instituteofteleo/request-log.txt
           if [ -f "$L" ]; then
@@ -95,6 +114,13 @@ jobs:
           else
             echo "NO LOG FILE"
           fi
+
+          # 3b. verify guard: special page should 429, article should 200
+          echo "=== GUARD TEST ==="
+          curl -s -o /dev/null -w "RecentChangesLinked: %{http_code}\n" "https://meta-epistemology.org/index.php?title=Special:RecentChangesLinked&target=Sum"
+          curl -s -o /dev/null -w "WhatLinksHere: %{http_code}\n" "https://meta-epistemology.org/index.php/Special:WhatLinksHere/Sum"
+          curl -s -o /dev/null -w "Main_Page: %{http_code}\n" "https://meta-epistemology.org/index.php/Main_Page"
+          curl -s -o /dev/null -w "Article: %{http_code}\n" "https://meta-epistemology.org/index.php/Sum"
 
           # 4. diagnostics
           uptime
