@@ -16,6 +16,10 @@ name: Wiki diagnostics
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/wiki-diag.yml'
 
 permissions:
   contents: read
