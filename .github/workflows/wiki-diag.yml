@@ -81,6 +81,17 @@ jobs:
             echo "=== TOP 20 USER-AGENTS ==="; sed 's/^[^|]*| //' "$L" | sort | uniq -c | sort -rn | head -20
             echo "=== REQUESTS PER 10-MIN BUCKET ==="; awk '{print substr($2,1,4)":"substr($2,4,2)}' "$L" | sort | uniq -c | tail -20
             echo "=== SAMPLE 15 LINES ==="; shuf -n 15 "$L"
+            echo "=== CLASSIFICATION ==="
+            echo -n "RecentChangesLinked: "; grep -c "RecentChangesLinked" "$L"
+            echo -n "WhatLinksHere: "; grep -c "WhatLinksHere" "$L"
+            echo -n "other Special:: "; grep -c "Special:" "$L"
+            echo -n "api.php: "; grep -c "api.php" "$L"
+            echo -n "action=edit: "; grep -c "action=edit" "$L"
+            echo -n "action=history: "; grep -c "action=history" "$L"
+            echo -n "load.php: "; grep -c "load.php" "$L"
+            echo -n "plain articles (/index.php/Title): "; grep -cE "GET /index.php/[A-Z]" "$L"
+            echo "=== TOP SPECIAL PAGES ==="; grep -oE "Special:[A-Za-z]+" "$L" | sort | uniq -c | sort -rn | head -15
+            echo "=== TOP api.php PARAMS ==="; grep "api.php" "$L" | grep -oE "[a-z]+=[a-zA-Z]+" | sort | uniq -c | sort -rn | head -15
           else
             echo "NO LOG FILE"
           fi
