@@ -70,11 +70,14 @@ jobs:
             echo "logger already present"
           fi
 
-          # 3. fire test requests and show log lines
-          curl -s -o /dev/null "https://meta-epistemology.org/index.php/Main_Page?diag=1"
-          curl -s -o /dev/null "https://meta-epistemology.org/api.php?action=query&meta=siteinfo&format=json&diag=1"
-          sleep 1
-          tail -5 /home/6/i/instituteofteleo/request-log.txt 2>/dev/null || echo "NO LOG FILE YET"
+          # 3. wait for opcache revalidation, then fire test requests
+          sleep 70
+          for u in "/index.php/Main_Page?diag=1" "/api.php?action=query&meta=siteinfo&format=json&diag=1" "/index.php/Special:Version?diag=1" "/index.php/Artificial_intelligence?diag=1"; do
+            curl -s -o /dev/null "https://meta-epistemology.org$u"
+          done
+          sleep 2
+          wc -l /home/6/i/instituteofteleo/request-log.txt 2>/dev/null || echo "NO LOG FILE YET"
+          tail -10 /home/6/i/instituteofteleo/request-log.txt 2>/dev/null
 
           # 4. diagnostics
           uptime
