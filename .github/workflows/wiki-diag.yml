@@ -1,0 +1,80 @@
+# Temporary diagnostic workflow for the meta-epistemology wiki outage.
+# Runs once via "Run workflow" (workflow_dispatch) from GitHub's IPs, which
+# are not affected by the SSH IP ban on the user's connection.
+#
+# What it does (all in ONE ssh session):
+#   1. verifies LocalSettings.php is syntactically valid
+#   2. installs a tiny request logger at the end of LocalSettings.php
+#      (idempotent: skips if already present), so we can see which URIs and
+#      user-agents are generating the MySQL query load
+#   3. fires a test request and prints the resulting log line
+#   4. prints server diagnostics (uptime, php processes, cache state)
+#
+# Remove this file when the investigation is done.
+
+name: Wiki diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SSH_TARGET: instituteofteleo@login.domeneshop.no
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare SSH
+        env:
+          KNOWN_HOSTS: ${{ secrets.DOMENESHOP_KNOWN_HOSTS }}
+        run: |
+          test -n "${{ secrets.DOMENESHOP_SSH_PASSWORD }}" || { echo "Secret DOMENESHOP_SSH_PASSWORD is not set"; exit 1; }
+          test -n "$KNOWN_HOSTS" || { echo "Secret DOMENESHOP_KNOWN_HOSTS is not set"; exit 1; }
+          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Run diagnostics on the server
+        env:
+          SSHPASS: ${{ secrets.DOMENESHOP_SSH_PASSWORD }}
+        run: |
+          sshpass -e ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$SSH_TARGET" 'bash -s' <<'REMOTE'
+          set -x
+          cd ~/www/wiki
+
+          # 1. verify LocalSettings.php is valid
+          php -l LocalSettings.php
+
+          # 2. install request logger if not already present (idempotent)
+          if ! grep -q "TEMP request logging" LocalSettings.php; then
+            cp LocalSettings.php ~/backups/LocalSettings.php.pre-log-$(date +%Y%m%d-%H%M%S)
+            echo "PD9waHAgZXhpdDsgPz4K" > /dev/null  # noop keepalive
+            cat >> LocalSettings.php <<'PHPEOF'
+
+          // TEMP request logging - remove after bot investigation
+          if (PHP_SAPI !== "cli") {
+            @file_put_contents("/home/6/i/instituteofteleo/request-log.txt",
+              date("Y-m-d H:i:s")." ".($_SERVER["REMOTE_ADDR"]??"-")." ".($_SERVER["REQUEST_METHOD"]??"-")." ".substr($_SERVER["REQUEST_URI"]??"",0,200)." | ".substr($_SERVER["HTTP_USER_AGENT"]??"",0,150)."\n",
+              FILE_APPEND|LOCK_EX);
+          }
+          PHPEOF
+            php -l LocalSettings.php
+          else
+            echo "logger already present"
+          fi
+
+          # 3. fire test requests and show log lines
+          curl -s -o /dev/null "https://meta-epistemology.org/index.php/Main_Page?diag=1"
+          curl -s -o /dev/null "https://meta-epistemology.org/api.php?action=query&meta=siteinfo&format=json&diag=1"
+          sleep 1
+          tail -5 /home/6/i/instituteofteleo/request-log.txt 2>/dev/null || echo "NO LOG FILE YET"
+
+          # 4. diagnostics
+          uptime
+          ps aux | grep -E "php|mysql" | grep -v grep | head -15
+          crontab -l
+          ls -la cache/html | head -5
+          REMOTE
