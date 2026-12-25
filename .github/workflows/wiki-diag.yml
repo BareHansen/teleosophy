@@ -70,23 +70,41 @@ jobs:
             echo "logger already present"
           fi
 
-          # 2b. install anonymous rate-limit guard for abusive special pages
-          if ! grep -q "TEMP: rate-limit guard" LocalSettings.php; then
+          # 2b. install anonymous block guard v2 (403 + api feed coverage)
+          python3 - <<'PY'
+          p = "/home/6/i/instituteofteleo/www/wiki/LocalSettings.php"
+          s = open(p).read()
+          i = s.find("// TEMP: rate-limit guard")
+          if i >= 0:
+              lines = s[i:].split("\n")
+              for n, l in enumerate(lines):
+                  if l.strip() == "}":
+                      s = s[:i] + "\n".join(lines[n+1:])
+                      break
+              open(p, "w").write(s)
+              print("old guard removed")
+          else:
+              print("no old guard")
+          PY
+          if ! grep -q "TEMP: anon-block v2" LocalSettings.php; then
             cat >> LocalSettings.php <<'PHPEOF'
 
-          // TEMP: rate-limit guard - bot farm hammering expensive special pages
+          // TEMP: anon-block v2 - bot farm scraping expensive special pages/feeds
           $me_uri = $_SERVER["REQUEST_URI"] ?? "";
           $me_anonymous = empty($_COOKIE[$wgCookiePrefix."UserID"]) && empty($_COOKIE[$wgCookiePrefix."UserName"]);
-          if (PHP_SAPI !== "cli" && $me_anonymous && preg_match('#(RecentChangesLinked|WhatLinksHere)#i', $me_uri)) {
-            http_response_code(429);
-            header("Retry-After: 300");
+          $me_blocked = $me_anonymous && (
+            preg_match('#(RecentChangesLinked|WhatLinksHere)#i', $me_uri) ||
+            (strpos($me_uri, "api.php") !== false && preg_match('#action=feedrecentchanges#i', $me_uri))
+          );
+          if (PHP_SAPI !== "cli" && $me_blocked) {
+            http_response_code(403);
             header("Content-Type: text/plain; charset=utf-8");
-            exit("Too many requests - please try again later.");
+            exit("Forbidden");
           }
           PHPEOF
             php -l LocalSettings.php
           else
-            echo "guard already present"
+            echo "guard v2 already present"
           fi
 
           # 3. analyze the request log (installed by previous run)
@@ -115,10 +133,12 @@ jobs:
             echo "NO LOG FILE"
           fi
 
-          # 3b. verify guard: special page should 429, article should 200
+          # 3b. verify guard v2: blocked targets should 403, normal pages 200
           echo "=== GUARD TEST ==="
           curl -s -o /dev/null -w "RecentChangesLinked: %{http_code}\n" "https://meta-epistemology.org/index.php?title=Special:RecentChangesLinked&target=Sum"
           curl -s -o /dev/null -w "WhatLinksHere: %{http_code}\n" "https://meta-epistemology.org/index.php/Special:WhatLinksHere/Sum"
+          curl -s -o /dev/null -w "api feedrecentchanges: %{http_code}\n" "https://meta-epistemology.org/api.php?action=feedrecentchanges&feedformat=atom"
+          curl -s -o /dev/null -w "api siteinfo: %{http_code}\n" "https://meta-epistemology.org/api.php?action=query&meta=siteinfo&format=json"
           curl -s -o /dev/null -w "Main_Page: %{http_code}\n" "https://meta-epistemology.org/index.php/Main_Page"
           curl -s -o /dev/null -w "Article: %{http_code}\n" "https://meta-epistemology.org/index.php/Sum"
 
