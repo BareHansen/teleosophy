@@ -70,14 +70,20 @@ jobs:
             echo "logger already present"
           fi
 
-          # 3. wait for opcache revalidation, then fire test requests
-          sleep 70
-          for u in "/index.php/Main_Page?diag=1" "/api.php?action=query&meta=siteinfo&format=json&diag=1" "/index.php/Special:Version?diag=1" "/index.php/Artificial_intelligence?diag=1"; do
-            curl -s -o /dev/null "https://meta-epistemology.org$u"
-          done
-          sleep 2
-          wc -l /home/6/i/instituteofteleo/request-log.txt 2>/dev/null || echo "NO LOG FILE YET"
-          tail -10 /home/6/i/instituteofteleo/request-log.txt 2>/dev/null
+          # 3. analyze the request log (installed by previous run)
+          L=/home/6/i/instituteofteleo/request-log.txt
+          if [ -f "$L" ]; then
+            echo "=== TOTAL LINES ==="; wc -l < "$L"
+            echo "=== TIME RANGE ==="; head -1 "$L" | cut -d' ' -f1-2; tail -1 "$L" | cut -d' ' -f1-2
+            echo "=== TOP 25 URIs ==="; awk '{print $4, $5}' "$L" | sort | uniq -c | sort -rn | head -25
+            echo "=== TOP 20 PATHS (no query) ==="; awk '{print $5}' "$L" | sed 's/?.*//' | sort | uniq -c | sort -rn | head -20
+            echo "=== TOP 20 IPS ==="; awk '{print $3}' "$L" | sort | uniq -c | sort -rn | head -20
+            echo "=== TOP 20 USER-AGENTS ==="; sed 's/^[^|]*| //' "$L" | sort | uniq -c | sort -rn | head -20
+            echo "=== REQUESTS PER 10-MIN BUCKET ==="; awk '{print substr($2,1,4)":"substr($2,4,2)}' "$L" | sort | uniq -c | tail -20
+            echo "=== SAMPLE 15 LINES ==="; shuf -n 15 "$L"
+          else
+            echo "NO LOG FILE"
+          fi
 
           # 4. diagnostics
           uptime
